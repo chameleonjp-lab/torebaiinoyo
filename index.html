@@ -2595,11 +2595,15 @@
         try { localStorage.setItem(key, value); } catch (_) { /* Storage is optional. */ }
       }
 
-      function getBestScore() {
-        const raw = readStored(BEST_STORAGE_KEY);
-        if (raw === null) return null;
-        const value = Number(raw);
-        return Number.isFinite(value) ? value : null;
+      function getBestScore(forWrite = false) {
+        try {
+          const raw = localStorage.getItem(BEST_STORAGE_KEY);
+          if (raw === null) return null;
+          const value = Number(raw);
+          if (Number.isFinite(value) && (!forWrite || raw.trim() !== '')) return value;
+        } catch (_) { /* Storage is optional. */ }
+        // Unknown or unreadable bytes are not an empty slot.
+        return forWrite ? undefined : null;
       }
 
       function setBestScore(value) {
@@ -2932,8 +2936,8 @@
         state.phase = 'finished';
         state.lastResultMode = mode;
         if (mode === 'clear') {
-          const best = getBestScore();
-          if (best === null || state.totalScore > best) {
+          const best = getBestScore(true);
+          if (best !== undefined && (best === null || state.totalScore > best)) {
             setBestScore(state.totalScore);
           }
         }
