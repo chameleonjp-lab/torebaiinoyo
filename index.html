@@ -2946,12 +2946,11 @@
         renderResult(mode);
         showScreen('result');
         updateBestInfo();
+        void loadResultRanking();
         if (mode === 'clear' && play.name) {
-          sendScoreOnce(play).then(() => {
-            if (state.play === play && state.screen === 'result') loadResultRanking();
+          void sendScoreOnce(play).then(confirmed => {
+            if (confirmed && state.play === play && state.screen === 'result') void loadResultRanking();
           });
-        } else {
-          loadResultRanking();
         }
       }
 
@@ -3264,6 +3263,7 @@
           }
           const bestLabel = receipt.is_new_best ? tr('newBest') : '';
           setSubmitStatus((tr('submitSuccess') + (bestLabel ? (locale === 'ja' ? '' : ' ') + bestLabel : '')).trim(), 'good');
+          return true;
         } catch (error) {
           if (current()) setSubmitStatus(tr('submitError'), 'bad');
         }
