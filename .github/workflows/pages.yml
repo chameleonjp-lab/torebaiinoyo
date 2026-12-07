@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   verify:
+    container: mcr.microsoft.com/playwright:v1.62.1-noble
     if: github.repository == 'chameleonjp-lab/torebaiinoyo'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -50,6 +51,9 @@ jobs:
             if (!attributes.includes('application/json')) new vm.Script(source);
           }
           NODE
+      - run: npm install --no-save --package-lock=false --ignore-scripts playwright@1.62.1
+      - run: node tests/play-start-recovery-browser.cjs
+      - run: BROWSER_ENGINE=webkit node tests/play-start-recovery-browser.cjs
       - name: Build only the approved public runtime files
         id: package
         shell: bash
