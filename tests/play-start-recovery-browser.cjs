@@ -188,6 +188,12 @@ async function main(){
   await tab.evaluate(({prefix,held,begin})=>{
    localStorage.setItem(prefix+held,JSON.stringify({startedAt:begin,legacyAttempted:true}));
   },{prefix,held,begin});
+  // The other tab's write must be visible to the tab processing the ACK.
+  // WebKit may apply a cross-process storage update on a later event-loop turn.
+  await a.waitForFunction(({prefix,held,begin})=>{
+   const raw=localStorage.getItem(prefix+held);
+   return raw===JSON.stringify({startedAt:begin,legacyAttempted:true});
+  },{prefix,held,begin},{timeout:5000});
   await a.evaluate(async()=>{finishAck(true);await handoff.flush();});
   const changed=await tab.evaluate(({prefix,held})=>JSON.parse(localStorage.getItem(prefix+held)),{prefix,held});
   assert.deepEqual(changed,{startedAt:begin,legacyAttempted:true});
