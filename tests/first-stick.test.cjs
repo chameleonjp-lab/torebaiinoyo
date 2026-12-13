@@ -4,31 +4,50 @@ const {runInNewContext}=require('node:vm');
 const html=readFileSync(require('node:path').resolve(__dirname,'../index.html'),'utf8');
 const take=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)));
 const code=[
-  take('const STICK_COUNT =','const MIN_ARRIVAL_MS =')+'const MIN_ARRIVAL_MS=300, MAX_ARRIVAL_MS=450;',
+  take('const STICK_COUNT =','const RANKING_LIMIT ='),
   take('const state = {','function showScreen('),
   take('function clamp(','function readStored('),
-  take('let lastCountedPlay','function tickFall('),
+  take('function getStageMetricsForStick(', 'const slug ='),
+  take('let lastCountedPlay','function retireGame()'),
   take('function retireGame()','function countEvaluations()'),
   take('function returnHome()','function bindEvents()'),
-  'globalThis.inspect={state,startGame,restartGame,retireGame,returnHome}'].join('\n');
+  'globalThis.inspect={state,startGame,restartGame,retireGame,returnHome,handleTapArea}'].join('\n');
+// Actual countdown, RAF and scoring callbacks, with simulated DOM sizing and hit results.
+for (const width of [320,402]) {
 const noop=()=>{},events={},starts=[],elements={classList:{add:noop,remove:noop},style:{}};
 let now=0, frames=0, id=0;
 const timers=new Map();
 const on=(event,fn)=>(events[event]??=[]).push(fn);
 const fire=event=>events[event]?.forEach(fn=>fn());
+const raf=new Map(), scores=[];
+const rect=(left,top,width,height)=>({left,top,width,height,right:left+width,bottom:top+height});
+let stageH=256,rodH=146,rodX=12,tapTop=400,covered=false,broken=false,invisible=false;
+const stage={getBoundingClientRect:()=>rect(0,80,width,stageH),contains:n=>n===stage};
+const tapLabel={},tapArea={getBoundingClientRect:()=>rect(10,tapTop,width-20,70),contains:n=>n===tapLabel};
+const fixedLine={getBoundingClientRect:()=>rect(0,220,width,8)};
+const rod={classList:elements.classList,getBoundingClientRect:()=>rect(rodX,82,12,rodH),
+  style:{set transform(v){if(broken)throw Error('transform unavailable')}}};
 const world={
-  document:{hidden:false,addEventListener:on},performance:{now:()=>now},addEventListener:on,
+  getComputedStyle:el=>({visibility:'visible',opacity:el===rod&&invisible?'0':'1'}),
+  innerWidth:width,innerHeight:568,points:String,evaluationText:String,
+  getBestScore:()=>undefined,sendScoreOnce:async play=>{scores.push(play);return false},
+  document:{hidden:false,addEventListener:on,elementFromPoint:(_,y)=>y<350?stage:covered?null:tapLabel},performance:{now:()=>now},addEventListener:on,
   setTimeout:(fn,delay)=>{timers.set(++id,{fn,delay});return id},clearTimeout:key=>timers.delete(key),
-  requestAnimationFrame:()=>++frames,cancelAnimationFrame:noop,
-  els:{playerNameInput:{value:'Pilot'},countdown:elements},normalizePlayName:n=>n,saveName:noop,
-  makeStickConfigs:()=>Array.from({length:8},()=>({element:elements})),renderSticks:noop,resetStickClasses:noop,
-  getStageMetricsForStick:()=>({targetOffset:20,lineCenterY:240}),updateHud:noop,setJudgeText:noop,tr:k=>k,
+  requestAnimationFrame:fn=>{raf.set(++frames,fn);return frames},cancelAnimationFrame:key=>raf.delete(key),
+  els:{stage,fixedLine,tapArea,playerNameInput:{value:'Pilot'},countdown:elements},normalizePlayName:n=>n,saveName:noop,
+  makeStickConfigs:()=>Array.from({length:8},()=>({element:rod,targetPct:50})),renderSticks:noop,resetStickClasses:noop,
+  updateHud:noop,setJudgeText:noop,tr:k=>k,
   showScreen:s=>world.inspect.state.screen=s,renderResult:noop,updateBestInfo:noop,loadResultRanking:noop,
   loadSavedName:noop,playStarts:{record:()=>starts.push({now,hidden:world.document.hidden})}
 };
 world.window=world;
 runInNewContext(code,world);
-const {state,startGame,restartGame,retireGame,returnHome}=world.inspect;
+const {state,startGame,restartGame,retireGame,returnHome,handleTapArea}=world.inspect;
+function frame(ms=16){
+  assert.equal(raf.size,1);
+  const [[key,cb]]=raf;raf.delete(key);now+=ms;cb(now);
+}
+function tap(){handleTapArea({preventDefault:noop})}
 function next(){
   assert.equal(timers.size,1);const [[key,{fn,delay}]]=timers;timers.delete(key);now+=delay;fn();
 }
@@ -42,12 +61,42 @@ assert.equal(frames,0);assert.equal(state.phase,'between');assert.equal(state.st
 hide(false);assert.equal(timers.size,0);fire('pageshow');fire('pageshow');hide(false);
 assert.equal([...timers.values()][0].delay,queued.delay-100);
 queued.fn();assert.equal(starts.length,0);next();
-assert.deepEqual(starts,[{now,hidden:false}]);assert.equal(frames,1);assert.equal(state.startedAt,now);
+assert.equal(starts.length,0,'booking RAF is not a playable stick');
+const [stale]=raf.values(), order=state.order.slice();
+tap();assert.equal(state.judgedCount,0);
+fire('pagehide');now+=5000;stale(now);assert.equal(raf.size,0);
+hide(true);fire('pageshow');assert.equal(raf.size,0);
+hide(false);hide(false);stale(now);assert.equal(starts.length,0);
+stageH=0;frame();stageH=256;rodH=0;frame();rodH=146;
+rodX=width;frame();rodX=width-6;
+tapTop=569;frame();tapTop=400;covered=true;frame();covered=false;
+invisible=true;frame();invisible=false;
+tapArea.disabled=true;frame();tapArea.disabled=false;broken=true;frame();broken=false;
+assert.equal(starts.length,0);assert.equal(state.startedAt,0);
+tap();assert.equal(state.judgedCount,0);
+const [oldFrame]=raf.values();hide(true);now+=5000;hide(false);oldFrame(now);
+assert.equal(starts.length,0);frame();
+assert.deepEqual(starts,[{now,hidden:false}]);assert.equal(state.startedAt,now);
+assert.equal(state.activeIndex,order[0]);assert.equal(state.currentY,0);
+frame();assert.equal(state.judgedCount,0);tap();tap();assert.equal(state.judgedCount,1);
+assert.equal(state.results[0].timedOut,false);
 retireGame();restartGame();next();
 const [middle]=timers.values();now+=230;hide(true);now+=10000;hide(false);hide(false);
 assert.equal([...timers.values()][0].delay,490);middle.fn();assert.equal(elements.textContent,'3');
 next();assert.equal(elements.textContent,'2');hide(true);retireGame();hide(false);
 assert.equal(timers.size,0);restartGame();between();hide(true);returnHome();hide(false);
 assert.equal(timers.size,0);assert.equal(starts.length,1);startGame();between();next();
-assert.equal(starts.length,2);assert.equal(frames,2);
-console.log('PASS: delayed first stick, countdown remaining time, stale callbacks, home, retire and replay');
+const [abandoned]=raf.values();retireGame();restartGame();between();next();
+abandoned(now);assert.equal(starts.length,1);assert.equal(state.startedAt,0);
+frame();assert.equal(starts.length,2);
+const play=state.play;
+for(let i=0;i<8;i++){
+  if(i){next();next()}
+  assert.equal(state.activeIndex,state.order[i]);
+  if(i===1)frame(5000);else tap();
+  assert.equal(state.results[i].timedOut,i===1);
+}
+next();assert.equal(state.phase,'finished');assert.deepEqual(scores,[play]);
+assert.equal(starts.length,2);assert.equal(raf.size,0);assert.equal(timers.size,0);
+}
+console.log('PASS: first-frame geometry, tap, pause, stale callbacks, home, retire, replay and 8 judgments');

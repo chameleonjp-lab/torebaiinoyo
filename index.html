@@ -2629,8 +2629,13 @@
 
       // Only pre-play timers pause. Keep the chosen stick order and random delay.
       let prePlayTimer = null;
+      let firstFrame = null;
       let pageSuspended = false;
       function pausePrePlay() {
+        if (firstFrame?.ticket) {
+          cancelAnimationFrame(firstFrame.ticket.id);
+          firstFrame.ticket = null;
+        }
         const pending = prePlayTimer;
         if (!pending || !pending.ticket) return;
         clearTimeout(state[pending.slot]);
@@ -2640,6 +2645,7 @@
       }
 
       function resumePrePlay() {
+        if (firstFrame) { requestFirstFrame(); return; }
         const pending = prePlayTimer;
         if (!pending || pending.ticket || pageSuspended || document.hidden ||
             pending.play !== state.play || state.screen !== 'game') return;
@@ -2659,6 +2665,8 @@
       window.addEventListener('pageshow', () => { pageSuspended = false; resumePrePlay(); });
 
       function clearTimers() {
+        if (firstFrame?.ticket) cancelAnimationFrame(firstFrame.ticket.id);
+        firstFrame = null;
         prePlayTimer = null;
         if (state.rafId) {
           cancelAnimationFrame(state.rafId);
@@ -3387,6 +3395,7 @@
         state.stickConfigs = makeStickConfigs();
         state.activeIndex = -1;
         state.activeRound = 0;
+        state.startedAt = 0;
         state.judgedCount = 0;
         state.totalScore = 0;
         state.results = [];
@@ -3433,8 +3442,53 @@
         scheduleRunTimer('nextTimerId', () => {
           state.nextTimerId = 0;
           const stickIndex = state.order[state.judgedCount];
-          beginStickFall(stickIndex);
+          if (state.judgedCount === 0) {
+            firstFrame = { play: state.play, stickIndex, ticket: null };
+            requestFirstFrame();
+          } else beginStickFall(stickIndex);
         }, delay);
+      }
+
+      // The sticks are pointer-transparent. The catch button, not the stick, receives taps.
+      function readyToCatch(stick) {
+        const visible = element => {
+          const style = getComputedStyle(element);
+          return style.visibility === 'visible' && Number(style.opacity) > 0;
+        };
+        if (![stick, els.stage, els.fixedLine, els.tapArea].every(visible)) return false;
+        const stage = els.stage.getBoundingClientRect();
+        const rod = stick.getBoundingClientRect();
+        const line = els.fixedLine.getBoundingClientRect();
+        const tap = els.tapArea.getBoundingClientRect();
+        const hit = (box, clip, owner) => {
+          const left = Math.max(0, box.left, clip.left);
+          const top = Math.max(0, box.top, clip.top);
+          const right = Math.min(innerWidth, box.right, clip.right);
+          const bottom = Math.min(innerHeight, box.bottom, clip.bottom);
+          return right > left && bottom > top &&
+            owner.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+        };
+        return !els.tapArea.disabled && hit(rod, stage, els.stage) &&
+          hit(line, stage, els.stage) && hit(tap, tap, els.tapArea);
+      }
+
+      function requestFirstFrame() {
+        const pending = firstFrame;
+        if (!pending || pending.ticket || document.hidden || pageSuspended) return;
+        const ticket = pending.ticket = {};
+        ticket.id = requestAnimationFrame(() => {
+          if (pending !== firstFrame || pending.ticket !== ticket || pending.play !== state.play ||
+              state.screen !== 'game' || state.phase !== 'between') return;
+          pending.ticket = null;
+          if (document.hidden || pageSuspended) return;
+          const stick = state.stickConfigs[pending.stickIndex].element;
+          try {
+            stick.style.transform = 'translateX(-50%) translateY(0px)';
+          } catch (_) { requestFirstFrame(); return; }
+          if (!readyToCatch(stick)) { requestFirstFrame(); return; }
+          firstFrame = null;
+          beginStickFall(pending.stickIndex);
+        });
       }
 
       function beginStickFall(stickIndex) {
@@ -3452,7 +3506,7 @@
         state.startedAt = performance.now();
 
         config.element.classList.add('active');
-        config.element.style.transform = `translateX(-50%) translateY(${state.currentY}px)`;
+        if (state.activeRound > 1) config.element.style.transform = `translateX(-50%) translateY(${state.currentY}px)`;
         setJudgeText(tr('round', {round:state.activeRound, stick:stickIndex + 1}));
         updateHud();
         requestRunFrame();
