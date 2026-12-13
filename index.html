@@ -2627,7 +2627,39 @@
         return copy;
       }
 
+      // Only pre-play timers pause. Keep the chosen stick order and random delay.
+      let prePlayTimer = null;
+      let pageSuspended = false;
+      function pausePrePlay() {
+        const pending = prePlayTimer;
+        if (!pending || !pending.ticket) return;
+        clearTimeout(state[pending.slot]);
+        state[pending.slot] = 0;
+        pending.remaining = Math.max(0, pending.ticket.due - performance.now());
+        pending.ticket = null;
+      }
+
+      function resumePrePlay() {
+        const pending = prePlayTimer;
+        if (!pending || pending.ticket || pageSuspended || document.hidden ||
+            pending.play !== state.play || state.screen !== 'game') return;
+        const ticket = pending.ticket = { due: performance.now() + pending.remaining };
+        state[pending.slot] = window.setTimeout(() => {
+          if (pending !== prePlayTimer || ticket !== pending.ticket || pending.play !== state.play) return;
+          state[pending.slot] = 0;
+          pending.ticket = null;
+          if (pageSuspended || document.hidden) { pending.remaining = 0; return; }
+          prePlayTimer = null;
+          pending.callback();
+        }, pending.remaining);
+      }
+
+      document.addEventListener('visibilitychange', () => document.hidden ? pausePrePlay() : resumePrePlay());
+      window.addEventListener('pagehide', () => { pageSuspended = true; pausePrePlay(); });
+      window.addEventListener('pageshow', () => { pageSuspended = false; resumePrePlay(); });
+
       function clearTimers() {
+        prePlayTimer = null;
         if (state.rafId) {
           cancelAnimationFrame(state.rafId);
           state.rafId = 0;
@@ -2643,6 +2675,11 @@
       }
 
       function scheduleRunTimer(slot, callback, delay) {
+        if (state.judgedCount === 0 && (state.phase === 'countdown' || state.phase === 'between')) {
+          prePlayTimer = { play: state.play, slot, callback, remaining: delay, ticket: null };
+          resumePrePlay();
+          return;
+        }
         const play = state.play;
         const id = window.setTimeout(() => {
           if (state.play !== play || state[slot] !== id) return;
