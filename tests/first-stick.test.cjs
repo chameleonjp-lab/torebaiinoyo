@@ -68,6 +68,19 @@ fire('pagehide');now+=5000;stale(now);assert.equal(raf.size,0);
 hide(true);fire('pageshow');assert.equal(raf.size,0);
 hide(false);hide(false);stale(now);assert.equal(starts.length,0);
 stageH=0;frame();stageH=256;rodH=0;frame();rodH=146;
+const originalHit=world.document.elementFromPoint;
+for(const [name,view] of [
+  ['tap below visible edge',rect(0,0,width,390)],
+  ['active lane outside zoom',rect(50,0,width-50,500)],
+  ['target mark above zoom',rect(0,170,width,350)]
+]){
+  world.visualViewport={offsetLeft:view.left,offsetTop:view.top,width:view.width,height:view.height};
+  frame(5000);tap();assert.equal(starts.length,0,name);assert.equal(state.judgedCount,0);
+}
+delete world.visualViewport;
+world.document.elementFromPoint=(x,y)=>x<35&&y>=220&&y<228?null:originalHit(x,y);
+frame();assert.equal(starts.length,0,'the chosen lane is covered at the catch line');
+world.document.elementFromPoint=originalHit;
 rodX=width;frame();rodX=width-6;
 tapTop=569;frame();tapTop=400;covered=true;frame();covered=false;
 invisible=true;frame();invisible=false;
@@ -75,7 +88,9 @@ tapArea.disabled=true;frame();tapArea.disabled=false;broken=true;frame();broken=
 assert.equal(starts.length,0);assert.equal(state.startedAt,0);
 tap();assert.equal(state.judgedCount,0);
 const [oldFrame]=raf.values();hide(true);now+=5000;hide(false);oldFrame(now);
-assert.equal(starts.length,0);frame();
+assert.equal(starts.length,0);
+world.visualViewport={offsetLeft:6,offsetTop:100,width:width-6,height:340};
+frame();delete world.visualViewport;
 assert.deepEqual(starts,[{now,hidden:false}]);assert.equal(state.startedAt,now);
 assert.equal(state.activeIndex,order[0]);assert.equal(state.currentY,0);
 frame();assert.equal(state.judgedCount,0);tap();tap();assert.equal(state.judgedCount,1);
@@ -88,6 +103,9 @@ assert.equal(timers.size,0);restartGame();between();hide(true);returnHome();hide
 assert.equal(timers.size,0);assert.equal(starts.length,1);startGame();between();next();
 const [abandoned]=raf.values();retireGame();restartGame();between();next();
 abandoned(now);assert.equal(starts.length,1);assert.equal(state.startedAt,0);
+world.visualViewport={offsetLeft:0,offsetTop:0,width,height:390};
+frame(5000);assert.equal(starts.length,1);assert.equal(state.startedAt,0);
+delete world.visualViewport;
 frame();assert.equal(starts.length,2);
 const play=state.play;
 for(let i=0;i<8;i++){
@@ -97,6 +115,14 @@ for(let i=0;i<8;i++){
   assert.equal(state.results[i].timedOut,i===1);
 }
 next();assert.equal(state.phase,'finished');assert.deepEqual(scores,[play]);
-assert.equal(starts.length,2);assert.equal(raf.size,0);assert.equal(timers.size,0);
+restartGame();between();next();frame();
+const zero=state.play;
+assert.notEqual(zero,play);assert.equal(starts.length,3,'no tap required');
+for(let i=0;i<8;i++){
+  if(i){next();next()}
+  frame(5000);assert.equal(state.results[i].timedOut,true);
+}
+next();assert.equal(state.totalScore,0);assert.deepEqual(scores,[play,zero]);
+assert.equal(starts.length,3);assert.equal(raf.size,0);assert.equal(timers.size,0);
 }
 console.log('PASS: first-frame geometry, tap, pause, stale callbacks, home, retire, replay and 8 judgments');
