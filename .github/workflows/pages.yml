@@ -52,6 +52,7 @@ jobs:
           }
           NODE
       - run: npm install --no-save --package-lock=false --ignore-scripts playwright@1.62.1
+      - run: node --test tests/first-stick.test.cjs
       - run: node tests/play-start-recovery-browser.cjs
       - run: BROWSER_ENGINE=webkit node tests/play-start-recovery-browser.cjs
       - name: Build only the approved public runtime files
